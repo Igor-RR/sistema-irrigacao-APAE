@@ -1,7 +1,9 @@
 /* Container que centraliza o login na tela toda */
 .login-wrapper {
-    width: 100vw;
-    height: 100vh;
+    width: 100%;
+    min-height: 100vh;
+    box-sizing: border-box;
+    padding: 16px;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -20,18 +22,28 @@
     text-align: center;
 }
 
-/* Ícone da plantinha */
+/* Logo da APAE */
 .login-logo {
-    font-size: 38px;
-    color: var(--accent-yellow-solid);
-    background: rgba(233, 181, 0, 0.1);
-    width: 80px;
-    height: 80px;
+    width: 110px;
+    height: 110px;
+    box-sizing: border-box;
+    padding: 14px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    border-radius: 20px;
+    border-radius: 24px;
     margin-bottom: 20px;
+    overflow: hidden;
+    background: #ffffff;
+    border: 1px solid var(--border-color);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.06);
+}
+
+.login-logo img {
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+    display: block;
 }
 
 .login-card h2 {
@@ -53,6 +65,18 @@
     margin-bottom: 20px;
 }
 
+/* Foco nos campos */
+.login-form input:focus {
+    outline: none;
+    border-color: var(--accent-yellow-solid);
+    box-shadow: 0 0 0 3px rgba(233, 181, 0, 0.15);
+}
+
+/* Campo marcado como inválido (opcional) */
+.login-form input.invalid {
+    border-color: #e74c3c;
+}
+
 /* Botão principal de Acessar */
 .btn-login {
     width: 100%;
@@ -72,4 +96,28 @@
 .btn-login:hover {
     transform: translateY(-2px);
     box-shadow: 0 6px 15px rgba(233, 181, 0, 0.4);
+}
+
+/* Botão durante a requisição */
+.btn-login:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+    transform: none;
+    box-shadow: none;
+}
+
+/* Mensagem de erro (especificidade maior que ".login-card p") */
+.login-card .login-error {
+    color: #e74c3c;
+    font-size: 13px;
+    font-weight: 500;
+    margin: 14px 0 0;
+    min-height: 18px;
+}
+
+/* Telas pequenas */
+@media (max-width: 480px) {
+    .login-card {
+        padding: 32px 22px;
+    }
 }

@@ -1,19 +1,32 @@
-// Captura o elemento do formulário de login
 const loginForm = document.getElementById('loginForm');
+const loginError = document.getElementById('loginError');
+const submitBtn = loginForm.querySelector('button[type="submit"]');
 
 loginForm.addEventListener('submit', async (event) => {
-    // Impede o recarregamento natural da página ao clicar no botão submit
-    event.preventDefault(); 
-    
-    // Futuramente, pegaremos os dados assim para enviar ao FastAPI:
-    // const username = document.getElementById('username').value;
-    // const password = document.getElementById('password').value;
-    
-    // Lógica futura: 
-    // const resposta = await fetch('/api/login', { ... })
-    // if (resposta.ok) { window.location.href = "/"; }
-    
-    // Por enquanto (Mock de Login), redireciona direto para o painel principal
-    console.log("Validando login...");
-    window.location.href = "/";
+    event.preventDefault();
+    loginError.textContent = '';
+    submitBtn.disabled = true;
+
+    try {
+        const resposta = await fetch('/api/login', {
+            method: 'POST',
+            body: new URLSearchParams(new FormData(loginForm))
+        });
+
+        if (resposta.ok) {
+            const dados = await resposta.json();
+            window.location.href = dados.redirect;
+            return;
+        }
+
+        if (resposta.status === 401) {
+            loginError.textContent = 'Usuário ou senha incorretos.';
+        } else {
+            loginError.textContent = 'Erro no servidor. Tente novamente.';
+        }
+    } catch (erro) {
+        loginError.textContent = 'Não foi possível conectar ao servidor.';
+    } finally {
+        submitBtn.disabled = false;
+    }
 });

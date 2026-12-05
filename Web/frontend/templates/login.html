@@ -14,7 +14,7 @@
     <!-- FontAwesome e Google Fonts -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="icon" href="{{ url_for('static', path='assets/APAE-logo.jpeg') }}">
+    <link rel="icon" href="{{ url_for('static', path='assets/APAE-logo.jpeg') }}" alt="Logo APAE">
 </head>
 <body>
 
@@ -23,7 +23,7 @@
             
             <!-- Logo estilo barra lateral -->
             <div class="login-logo">
-                <img href="{{ url_for('static', path='assets/APAE-logo.jpeg') }}"/>
+                <img src="{{ url_for('static', path='assets/APAE-logo.jpeg') }}"/>
             </div>
             
             <h2>Bem-vindo(a)</h2>
@@ -42,8 +42,8 @@
                 </div>
 
                 <button type="submit" class="btn-login">Acessar Painel</button>
+                <p id="loginError" style="color: #e74c3c; font-size: 13px; margin-top: 10px; min-height: 18px;"></p>
             </form>
-
         </div>
     </div>
 

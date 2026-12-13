@@ -1,0 +1,58 @@
+/* ===== Cores dos dias no calendário e legenda ===== */
+/* Salve este arquivo em static/css/legenda.css (o index.html já carrega) */
+
+:root {
+    --legend-pending: var(--accent-yellow-solid, #e9b500);
+    --legend-done: #3dbb6d;
+}
+
+/* Dia com irrigação programada (amarelo/laranja) */
+.day-cell.day-pending {
+    background: var(--legend-pending);
+    border-color: transparent;
+    color: #ffffff;
+    font-weight: 600;
+    box-shadow: 0 4px 10px rgba(233, 181, 0, 0.3);
+}
+
+/* Dia com irrigação concluída (verde) */
+.day-cell.day-done {
+    background: var(--legend-done);
+    border-color: transparent;
+    color: #ffffff;
+    font-weight: 600;
+    box-shadow: 0 4px 10px rgba(61, 187, 109, 0.3);
+}
+
+/* Itens lado a lado, bolinha centralizada com o texto */
+.legend-list {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 14px 28px;
+    margin-top: 12px;
+}
+
+.legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 13px;
+    line-height: 1;
+    color: var(--text-main);
+}
+
+.legend-dot {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    flex-shrink: 0;
+}
+
+.legend-dot.pending {
+    background-color: var(--legend-pending);
+}
+
+.legend-dot.done {
+    background-color: var(--legend-done);
+}

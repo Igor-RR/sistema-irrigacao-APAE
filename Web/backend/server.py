@@ -1,107 +1,137 @@
-# Importações para injeção de variáveis de ambiente
-from dotenv import load_dotenv
+import json
 import os
+import re
 import secrets
-
-
-# Importação do servidor fastapi
-from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse
-from fastapi import Form
-from fastapi.templating import Jinja2Templates
-from fastapi.staticfiles import StaticFiles
-import uvicorn
-
-# Tipagem de dados dos payload
-from pydantic import BaseModel
-from datetime import date
+import time
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 from typing import List
 
-# Firebase
+from dotenv import load_dotenv
+from fastapi import APIRouter, Depends, FastAPI, Form, HTTPException, Request
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+from itsdangerous import BadSignature, URLSafeTimedSerializer
+from pydantic import BaseModel, Field
+
 import firebase_admin as firebase
 from firebase_admin import credentials, db
 
-# Carregamento de variáveis de ambiente
-load_dotenv()
+# ----- Configuração (variáveis de ambiente) ----- #
+
+# Raiz do projeto (a pasta que contém backend/ e frontend/)
+BASE_DIR = Path(__file__).resolve().parent.parent
+
+load_dotenv()  # só tem efeito localmente (na Vercel, as variáveis já existem)
+
 firebase_url = os.getenv("FIREBASE_URL")
 senha = os.getenv("SENHA")
 usuario = os.getenv("USUARIO")
+SECRET_KEY = os.getenv("SECRET_KEY")
 
-if not firebase._apps:
-    # inicializa o sdk python do firebase
-    cred = credentials.Certificate("serviceAccountKey.json")
-    firebase.initialize_app(cred, {
-        'databaseURL': str(firebase_url)
-    })
+EM_PRODUCAO = bool(os.getenv("VERCEL"))              # a Vercel define esta variável
+ROTAS_DE_TESTE = os.getenv("ROTAS_DE_TESTE") == "1"  # só para uso local
 
 
-# Diretório onde estão as páginas
-templates = Jinja2Templates(directory="../frontend/templates")
+def iniciar_firebase():
+    """Na Vercel as credenciais vêm da variável FIREBASE_CREDENTIALS (JSON completo).
+    Localmente, usa o arquivo serviceAccountKey.json."""
+    if firebase._apps:
+        return
+
+    credenciais_json = os.getenv("FIREBASE_CREDENTIALS")
+
+    if credenciais_json:
+        cred = credentials.Certificate(json.loads(credenciais_json))
+    else:
+        candidatos = [
+            BASE_DIR / "backend" / "serviceAccountKey.json",
+            BASE_DIR / "serviceAccountKey.json",
+        ]
+        caminho = next((c for c in candidatos if c.exists()), None)
+        if caminho is None:
+            raise RuntimeError(
+                "Credenciais do Firebase não encontradas: defina FIREBASE_CREDENTIALS "
+                "ou coloque o serviceAccountKey.json em backend/."
+            )
+        cred = credentials.Certificate(str(caminho))
+
+    firebase.initialize_app(cred, {"databaseURL": str(firebase_url)})
+
+
+iniciar_firebase()
+
+templates = Jinja2Templates(directory=str(BASE_DIR / "frontend" / "templates"))
 
 app = FastAPI()
 
-# ----- Modelos de dados ----- #
+# ----- Sessão por cookie assinado ----- #
+# Em ambiente serverless não dá para guardar sessão na memória do servidor,
+# então o login vira um cookie assinado com a SECRET_KEY.
 
-# Estado da bomba
-class EstadoBomba(BaseModel):
-    estado: bool
+COOKIE_NOME = "sessao_irrigacao"
+SESSAO_SEGUNDOS = 12 * 60 * 60  # 12 horas
 
-class Agendamento(BaseModel):
-    dia: int
-    mes: int
-    ano: int
-    horario: str
-    duracao: int
-    concluido: bool = False
+serializer = URLSafeTimedSerializer(SECRET_KEY, salt="sessao-irrigacao") if SECRET_KEY else None
 
-class LimparConcluidos(BaseModel):
-    ids: List[str]
 
-# CSS e JS
-app.mount("/static", StaticFiles(directory="../frontend/static"), name="static")
+def usuario_logado(request: Request) -> bool:
+    if serializer is None or not usuario:
+        return False
 
-# ----- Autenticação & Páginas ----- #
+    token = request.cookies.get(COOKIE_NOME)
+    if not token:
+        return False
 
-# Login
-@app.get("/", response_class=HTMLResponse)
-def tela_login(request: Request):
-    return templates.TemplateResponse(
-        name="login.html",
-        request=request,
-        context={}
-    )
+    try:
+        dados = serializer.loads(token, max_age=SESSAO_SEGUNDOS)
+    except BadSignature:  # inclui assinatura expirada
+        return False
 
-# Dashboard
-@app.get("/dashboard", response_class=HTMLResponse)
-def painel_principal(request: Request):
-    return templates.TemplateResponse(
-        name="index.html",
-        request=request,
-        context={}
-    )
+    # Se o usuário configurado mudar, as sessões antigas deixam de valer
+    return dados.get("u") == usuario
+
+
+def exigir_login(request: Request):
+    if not usuario_logado(request):
+        raise HTTPException(status_code=401, detail="Não autenticado.")
 
 
 def verificar_credenciais(username: str, password: str) -> bool:
     if not usuario or not senha:
-        return False  # .env não carregou: nega em vez de dar erro 500
+        return False  # variáveis não configuradas: nega em vez de dar erro 500
 
     usuario_ok = secrets.compare_digest(username.encode(), usuario.encode())
     senha_ok = secrets.compare_digest(password.encode(), senha.encode())
     return usuario_ok and senha_ok
 
 
-@app.post("/api/login")
-def login(username: str = Form(...), password: str = Form(...)):
-    if verificar_credenciais(username, password):
-        return {"status": "sucesso", "redirect": "/dashboard"}
-
-    raise HTTPException(status_code=401, detail="Usuário ou senha incorretos")
-
 # ----- Utilidades ----- #
+
+def hoje_brasil() -> date:
+    """Data de hoje no horário de Brasília (UTC-3, sem horário de verão).
+    O servidor da Vercel roda em UTC, então não dá para usar date.today()."""
+    return datetime.now(timezone(timedelta(hours=-3))).date()
+
+
+ID_VALIDO = re.compile(r"[-_A-Za-z0-9]{1,40}")  # ids do Firebase
+
+
+def validar_id(id_evento: str):
+    if not ID_VALIDO.fullmatch(id_evento):
+        raise HTTPException(status_code=400, detail="Id de agendamento inválido.")
+
+
+def erro_interno(e: Exception) -> HTTPException:
+    # O detalhe técnico vai só para o log, não para quem acessa o site
+    print(f"Erro interno: {e!r}")
+    return HTTPException(status_code=500, detail="Erro interno no servidor.")
+
 
 def validar_data_agendamento(dia: int, mes: int, ano: int):
     """Só aceita datas de hoje até o último dia do próximo mês."""
-    hoje = date.today()
+    hoje = hoje_brasil()
 
     try:
         alvo = date(ano, mes, dia)
@@ -111,7 +141,6 @@ def validar_data_agendamento(dia: int, mes: int, ano: int):
     if alvo < hoje:
         raise HTTPException(status_code=400, detail="Não é possível agendar em uma data que já passou.")
 
-    # Mês seguinte ao atual (com virada de ano)
     if hoje.month == 12:
         limite = (hoje.year + 1, 1)
     else:
@@ -124,106 +153,190 @@ def validar_data_agendamento(dia: int, mes: int, ano: int):
 def chave_ordenacao(item: dict):
     return (item["ano"], item["mes"], item["dia"], str(item["horario"]))
 
-# -----  Endpoints ----- #
 
-# Rota para consultar o estado do botão (Frontend <- RTDB)
-@app.get("/api/botaoBomba")
+def ler_estado_bomba() -> dict:
+    dados = db.reference("/estadoBomba").get()
+    return dados if dados else {"estado": None}
+
+
+def listar_agendamentos():
+    """Devolve (pendentes, concluidos)."""
+    dados = db.reference("/programacoes").get()
+    if not dados:
+        return [], []
+
+    hoje = hoje_brasil()
+    pendentes = []
+    concluidos = []
+
+    for chave, valor in dados.items():
+        # Ignora registros incompletos (ex.: resto de um agendamento apagado
+        # enquanto o ESP32 ainda gravava "concluido")
+        if not isinstance(valor, dict) or valor.get("dia") is None or valor.get("horario") is None:
+            continue
+
+        agendamento = {
+            "id": chave,
+            "dia": valor.get("dia"),
+            # Registros antigos não têm mês/ano: assume o mês atual
+            "mes": valor.get("mes", hoje.month),
+            "ano": valor.get("ano", hoje.year),
+            "horario": valor.get("horario"),
+            "duracao": valor.get("duracao"),
+            "concluido": valor.get("concluido", False),
+        }
+
+        if agendamento["concluido"] is True:
+            concluidos.append(agendamento)
+        else:
+            pendentes.append(agendamento)
+
+    pendentes.sort(key=chave_ordenacao)
+    concluidos.sort(key=chave_ordenacao)
+    return pendentes, concluidos
+
+
+# ----- Modelos de dados ----- #
+
+class EstadoBomba(BaseModel):
+    estado: bool
+
+
+class Agendamento(BaseModel):
+    dia: int = Field(ge=1, le=31)
+    mes: int = Field(ge=1, le=12)
+    ano: int = Field(ge=2000, le=2100)
+    horario: str = Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")  # HH:MM
+    duracao: int = Field(ge=1)
+    concluido: bool = False
+
+
+class LimparConcluidos(BaseModel):
+    ids: List[str]
+
+
+# ----- Páginas e autenticação ----- #
+
+@app.get("/", response_class=HTMLResponse)
+def tela_login(request: Request):
+    if usuario_logado(request):
+        return RedirectResponse(url="/dashboard", status_code=303)
+
+    return templates.TemplateResponse(name="login.html", request=request, context={})
+
+
+@app.get("/dashboard", response_class=HTMLResponse)
+def painel_principal(request: Request):
+    if not usuario_logado(request):
+        return RedirectResponse(url="/", status_code=303)
+
+    resposta = templates.TemplateResponse(name="index.html", request=request, context={})
+    resposta.headers["Cache-Control"] = "no-store"  # não guardar o painel no cache do navegador
+    return resposta
+
+
+@app.post("/api/login")
+def login(username: str = Form(...), password: str = Form(...)):
+    if serializer is None:
+        raise HTTPException(status_code=500, detail="Servidor sem SECRET_KEY configurada.")
+
+    if not verificar_credenciais(username, password):
+        time.sleep(1)  # atrasa tentativas seguidas de adivinhar a senha
+        raise HTTPException(status_code=401, detail="Usuário ou senha incorretos")
+
+    resposta = JSONResponse({"status": "sucesso", "redirect": "/dashboard"})
+    resposta.set_cookie(
+        key=COOKIE_NOME,
+        value=serializer.dumps({"u": usuario}),
+        max_age=SESSAO_SEGUNDOS,
+        httponly=True,          # o JavaScript da página não consegue ler o cookie
+        secure=EM_PRODUCAO,     # na Vercel (https), só trafega em conexão segura
+        samesite="lax",
+        path="/",
+    )
+    return resposta
+
+
+@app.post("/api/logout")
+def logout():
+    resposta = JSONResponse({"status": "sucesso"})
+    resposta.delete_cookie(COOKIE_NOME, path="/")
+    return resposta
+
+
+# ----- API (todas exigem login) ----- #
+
+api = APIRouter(prefix="/api", dependencies=[Depends(exigir_login)])
+
+
+# Estado da bomba + agendamentos numa só requisição (o painel usa esta)
+@api.get("/estado")
+def consultar_estado():
+    try:
+        pendentes, concluidos = listar_agendamentos()
+        return {"bomba": ler_estado_bomba(), "pendentes": pendentes, "concluidos": concluidos}
+    except Exception as e:
+        raise erro_interno(e)
+
+
+@api.get("/botaoBomba")
 def consultar_estado_botao():
     try:
-        conexao = db.reference("/estadoBomba")
-        dados = conexao.get()
-        return dados if dados else {"estado": None}
+        return ler_estado_bomba()
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise erro_interno(e)
 
 
-# Rota para consultar todos os eventos (Frontend <- RTDB)
-@app.get("/api/agendamento")
-def consultar_agendamentos():
-    try:
-        conexao = db.reference("/programacoes")
-        dados = conexao.get()
-
-        if not dados:
-            return {"pendentes": [], "concluidos": []}
-
-        hoje = date.today()
-        pendentes = []
-        concluidos = []
-
-        for chave, valor in dados.items():
-            agendamento = {
-                "id": chave,
-                "dia": valor.get("dia"),
-                # Registros antigos não têm mês/ano: assume o mês atual
-                "mes": valor.get("mes", hoje.month),
-                "ano": valor.get("ano", hoje.year),
-                "horario": valor.get("horario"),
-                "duracao": valor.get("duracao"),
-                "concluido": valor.get("concluido", False)
-            }
-
-            if agendamento["concluido"] is True:
-                concluidos.append(agendamento)
-            else:
-                pendentes.append(agendamento)
-
-        pendentes.sort(key=chave_ordenacao)
-        concluidos.sort(key=chave_ordenacao)
-
-        return {"pendentes": pendentes, "concluidos": concluidos}
-
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-
-
-# Rota para o envio do estado do botão da bomba (Frontend -> RTDB)
-@app.post("/api/botaoBomba")
+@api.post("/botaoBomba")
 def enviar_estado_botao(dado: EstadoBomba):
     try:
-        conexao = db.reference("/estadoBomba")
-        conexao.set({
-            "estado": dado.estado
-        })
-
-        print(f"Estado do botão atualizado no FireBase para: {dado.estado}")
+        db.reference("/estadoBomba").set({"estado": dado.estado})
+        print(f"Estado do botão atualizado no Firebase para: {dado.estado}")
         return {"status": "sucesso", "estado": dado.estado}
-
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise erro_interno(e)
 
 
-# Rota para o envio da programação da bomba (Frontend -> RTDB)
-@app.post("/api/agendamento")
+@api.get("/agendamento")
+def consultar_agendamentos():
+    try:
+        pendentes, concluidos = listar_agendamentos()
+        return {"pendentes": pendentes, "concluidos": concluidos}
+    except Exception as e:
+        raise erro_interno(e)
+
+
+@api.post("/agendamento")
 def enviar_agendamento(dado: Agendamento):
     # Validação fora do try para o erro 400 não virar 500
     validar_data_agendamento(dado.dia, dado.mes, dado.ano)
 
     try:
-        conexao = db.reference("/programacoes")
-        novo_evento = conexao.push({
+        novo_evento = db.reference("/programacoes").push({
             "dia": dado.dia,
             "mes": dado.mes,
             "ano": dado.ano,
             "horario": dado.horario,
             "duracao": dado.duracao,
-            "concluido": False
+            "concluido": False,
         })
-
-        print(f"Agendamento enviado ao FireBase com ID:{novo_evento.key}")
+        print(f"Agendamento enviado ao Firebase com ID: {novo_evento.key}")
         return {"status": "sucesso", "id": novo_evento.key}
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise erro_interno(e)
 
 
-# Rota para limpar as notificações: apaga só os concluídos que o usuário viu
-@app.post("/api/agendamento/limpar_concluidos")
+# Apaga as notificações (agendamentos concluídos) que o usuário já viu
+@api.post("/agendamento/limpar_concluidos")
 def limpar_concluidos(dado: LimparConcluidos):
+    for id_evento in dado.ids:
+        validar_id(id_evento)
+
     try:
         conexao = db.reference("/programacoes")
         dados = conexao.get() or {}
 
-        # Em RTDB, atribuir None a um filho dentro de update() apaga o filho
+        # No Realtime Database, atribuir None a um filho dentro de update() apaga o filho
         remocoes = {
             id_evento: None
             for id_evento in dado.ids
@@ -234,57 +347,84 @@ def limpar_concluidos(dado: LimparConcluidos):
             conexao.update(remocoes)
 
         return {"status": "sucesso", "removidos": len(remocoes)}
-
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise erro_interno(e)
 
 
-# ==========================================
-#         ROTAS DE TESTE (MOCK ESP32)
-# ==========================================
+# Cancela (apaga) um agendamento que ainda não foi concluído
+@api.delete("/agendamento/{id_evento}")
+def cancelar_agendamento(id_evento: str):
+    validar_id(id_evento)
 
-# Simula o ESP32 avisando que terminou uma rega específica
-@app.get("/api/teste/concluir/{id_evento}")
-def simular_esp32_conclusao(id_evento: str):
     try:
         conexao = db.reference(f"/programacoes/{id_evento}")
+        evento = conexao.get()
 
-        if not conexao.get():
-            raise HTTPException(status_code=404, detail="Evento não encontrado no Firebase.")
+        if not evento:
+            raise HTTPException(status_code=404, detail="Agendamento não encontrado.")
 
-        conexao.update({"concluido": True})
-        return {"status": "sucesso", "mensagem": f"Evento {id_evento} marcado como concluído!"}
+        if evento.get("concluido") is True:
+            raise HTTPException(
+                status_code=409,
+                detail="Agendamento já concluído. Use 'Limpar notificações' para removê-lo.",
+            )
 
+        conexao.delete()
+        print(f"Agendamento {id_evento} cancelado")
+        return {"status": "sucesso", "id": id_evento}
     except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise erro_interno(e)
 
 
-# Teste de agendaments
-@app.get("/api/teste/gerar_relatorio")
-def gerar_dados_teste_relatorio():
-    try:
-        conexao = db.reference("/programacoes")
-        hoje = date.today()
+# ----- Rotas de teste (só local: ROTAS_DE_TESTE=1; nunca na Vercel) ----- #
 
-        for i in range(1, 4):
-            conexao.push({
-                "dia": hoje.day,
-                "mes": hoje.month,
-                "ano": hoje.year,
-                "horario": f"{9 + i:02d}:00",
-                "duracao": 20,
-                "concluido": True
-            })
+if ROTAS_DE_TESTE:
 
-        return {
-            "status": "sucesso",
-            "mensagem": "3 eventos concluídos injetados no Firebase!"
-        }
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    @api.get("/teste/concluir/{id_evento}")
+    def simular_esp32_conclusao(id_evento: str):
+        validar_id(id_evento)
+        try:
+            conexao = db.reference(f"/programacoes/{id_evento}")
+            if not conexao.get():
+                raise HTTPException(status_code=404, detail="Evento não encontrado no Firebase.")
 
-# Subir servidor
+            conexao.update({"concluido": True})
+            return {"status": "sucesso", "mensagem": f"Evento {id_evento} marcado como concluído!"}
+        except HTTPException:
+            raise
+        except Exception as e:
+            raise erro_interno(e)
+
+    @api.get("/teste/gerar_relatorio")
+    def gerar_dados_teste_relatorio():
+        try:
+            conexao = db.reference("/programacoes")
+            hoje = hoje_brasil()
+
+            for i in range(1, 4):
+                conexao.push({
+                    "dia": hoje.day,
+                    "mes": hoje.month,
+                    "ano": hoje.year,
+                    "horario": f"{9 + i:02d}:00",
+                    "duracao": 20,
+                    "concluido": True,
+                })
+
+            return {"status": "sucesso", "mensagem": "3 eventos concluídos injetados."}
+        except Exception as e:
+            raise erro_interno(e)
+
+
+app.include_router(api)
+
+# CSS, JS e imagens (na Vercel são servidos pela CDN)
+app.mount("/static", StaticFiles(directory=str(BASE_DIR / "frontend" / "static")), name="static")
+
+
+# Uso local: na pasta raiz do projeto, rode  uvicorn backend.server:app --reload
 if __name__ == "__main__":
-    uvicorn.run("server:app", host="127.0.0.1", port=8000, reload=True)
+    import uvicorn
+    uvicorn.run("backend.server:app", host="127.0.0.1", port=8000, reload=True)

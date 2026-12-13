@@ -1,0 +1,3 @@
+# Diz à Vercel onde está o app FastAPI (arquivo backend/server.py, variável "app")
+[tool.vercel]
+entrypoint = "backend.server:app"

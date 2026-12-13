@@ -1,3 +1,17 @@
+[project]
+name = "irrigacao-apae"
+version = "1.0.0"
+requires-python = ">=3.10"
+dependencies = [
+    "fastapi",
+    "uvicorn",
+    "firebase-admin",
+    "python-dotenv",
+    "jinja2",
+    "python-multipart",
+    "itsdangerous",
+]
+
 # Diz à Vercel onde está o app FastAPI (arquivo backend/server.py, variável "app")
 [tool.vercel]
 entrypoint = "backend.server:app"

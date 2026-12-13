@@ -1,9 +1,10 @@
 import {
     enviar_estado_bomba,
     enviar_agendamento,
-    coletar_estado_bomba,
-    coletar_agendamento,
-    limpar_concluidos
+    coletar_estado,
+    fazer_logout,
+    limpar_concluidos,
+    cancelar_agendamento
 } from "./api.js";
 
 // ----- Elementos da Interface (Bomba e Calendário) ----- //
@@ -257,11 +258,33 @@ function renderEvents() {
                 <h4>Irrigação Programada</h4>
                 <span>${describeEvent(ev)}</span>
             </div>
-            <span class="event-badge">Agendado</span>
+            <div class="event-actions">
+                <span class="event-badge">Agendado</span>
+                <button type="button" class="event-cancel-btn" data-id="${escapeHtml(ev.id)}" title="Cancelar agendamento">
+                    <i class="fa-solid fa-trash"></i>
+                </button>
+            </div>
         `;
         eventsList.appendChild(card);
     });
 }
+
+// Cancelar um agendamento (lixeira em cada card)
+eventsList.addEventListener('click', async (e) => {
+    const btn = e.target.closest('.event-cancel-btn');
+    if (!btn) return;
+
+    if (!confirm('Cancelar este agendamento?')) return;
+
+    btn.disabled = true;
+    try {
+        await cancelar_agendamento(btn.dataset.id);
+        await carregarDadosDoBanco();
+    } catch (error) {
+        alert(`Não foi possível cancelar: ${error.message}`);
+        btn.disabled = false;
+    }
+});
 
 // ----- Modal de agendamento ----- //
 closeModalBtn.addEventListener('click', () => {
@@ -302,15 +325,15 @@ scheduleForm.addEventListener('submit', async (e) => {
 // ----- Sincronização com o backend ----- //
 async function carregarDadosDoBanco() {
     try {
-        const resBomba = await coletar_estado_bomba();
-        if (resBomba && typeof resBomba.estado === 'boolean') {
-            isPumpOn = resBomba.estado;
+        const dados = await coletar_estado();
+
+        if (dados.bomba && typeof dados.bomba.estado === 'boolean') {
+            isPumpOn = dados.bomba.estado;
             updatePumpUI();
         }
 
-        const resAgendamentos = await coletar_agendamento();
-        scheduledEvents = resAgendamentos.pendentes || [];
-        completedEvents = resAgendamentos.concluidos || [];
+        scheduledEvents = dados.pendentes || [];
+        completedEvents = dados.concluidos || [];
 
         updateNotificationUI();
         renderCalendar();
@@ -325,6 +348,21 @@ window.addEventListener('DOMContentLoaded', () => {
     renderCalendar();
     carregarDadosDoBanco();
 
-    // Atualiza a cada 30s para que novas conclusões do ESP32 apareçam no sininho
-    setInterval(carregarDadosDoBanco, 30000);
+    // Atualiza a cada 30s para que novas conclusões do ESP32 apareçam no sininho.
+    // Com a aba escondida não consulta (economiza as cotas da Vercel e do Firebase).
+    setInterval(() => {
+        if (document.visibilityState === 'visible') carregarDadosDoBanco();
+    }, 30000);
+
+    // Ao voltar para a aba, atualiza na hora
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') carregarDadosDoBanco();
+    });
+
+    // Botão "Sair" da barra lateral
+    document.getElementById('logoutBtn').addEventListener('click', async (e) => {
+        e.preventDefault();
+        await fazer_logout();
+        window.location.href = '/';
+    });
 });

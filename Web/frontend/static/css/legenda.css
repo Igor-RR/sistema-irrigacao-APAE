@@ -56,3 +56,32 @@
 .legend-dot.done {
     background-color: var(--legend-done);
 }
+
+/* Badge + botão de cancelar dentro do card de agendamento */
+.event-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.event-cancel-btn {
+    width: 28px;
+    height: 28px;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    font-size: 12px;
+    transition: background 0.2s, color 0.2s;
+}
+
+.event-cancel-btn:hover {
+    background: rgba(231, 76, 60, 0.12);
+    color: #e74c3c;
+}
+
+.event-cancel-btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+}

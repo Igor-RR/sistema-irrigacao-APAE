@@ -1,12 +1,18 @@
+<<<<<<< HEAD
 // Opções da biblioteca: precisam vir ANTES do #include <FirebaseClient.h>
 #define ENABLE_USER_AUTH   // login com e-mail e senha
 #define ENABLE_DATABASE    // Realtime Database
+=======
+#define ENABLE_USER_AUTH
+#define ENABLE_DATABASE
+>>>>>>> 3a6fdc59407200d55ed8ae7b503c3c75f7bedc33
 
 #include <Arduino.h>
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include <time.h>
 #include <FirebaseClient.h>
+<<<<<<< HEAD
 #include <ArduinoJson.h>
 
 // Vêm do secrets.ini (via build_flags no platformio.ini)
@@ -130,6 +136,63 @@ void conectarWiFi() {
   Serial.print("Conectando ao Wi-Fi");
   WiFi.mode(WIFI_STA);
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+=======
+
+// Rede wifi e senha
+
+#ifndef WIFI_SSID
+#error "WIFI_SSID não foi definido. Cheque secrets.ini ou platformio.ini"
+#endif
+
+#ifndef WIFI_PASSWORD
+#error "WIFI_PASSWORD não foi definido. Cheque secrets.ini ou platformio.ini"
+#endif
+
+// Firebase
+
+#ifndef FIREBASE_API_KEY
+#error "FIREBASE_API_KEY não definido. Cheque secrets.ini ou platformio.ini"
+#endif
+
+#ifndef FIREBASE_DATABASE_URL
+#error "FIREBASE_DATABASE_URL não definido. Cheque secrets.ini ou platformio.ini"
+#endif
+
+#ifndef FIREBASE_USER_EMAIL
+#error "FIREBASE_USER_EMAIL não definido. Cheque secrets.ini ou platformio.ini"
+#endif
+
+#ifndef FIREBASE_USER_PASSWORD
+#error "FIREBASE_USER_PASSWORD não definido. Cheque secrets.ini ou platformio.ini"
+#endif
+
+// Horário de Brasília (UTC-3, sem horário de verão)
+const char* NTP_SERVER = "pool.ntp.org";
+const long GMT_OFFSET_SEC = -3 * 3600;
+const int DAYLIGTH_OFFSET_SEC = 0;
+
+// --- Firebase --- //
+
+void processData(AsyncResult &aResult);
+
+UserAuth user_auth(FIREBASE_API_KEY,FIREBASE_USER_EMAIL,FIREBASE_USER_PASSWORD);
+FirebaseApp app;
+WiFiClientSecure ssl_client;
+using AsyncClient = AsyncClientClass;
+AsyncClient aClient(ssl_client);
+RealtimeDatabase Database;
+
+// Lê o banco a cada 5 segundos
+unsigned long ultimaLeitura = 0;
+const unsigned long INTERVALO_LEITURA = 5000;
+
+// --- Conectar ao wifi --- //
+
+void conectarWiFi() {
+  Serial.print("Conectando ao Wi-Fi");
+  WiFi.mode(WIFI_STA); // ESP 32 se torna um cliente conectado a rede wifi
+  WiFi.begin(WIFI_SSID,WIFI_PASSWORD);
+>>>>>>> 3a6fdc59407200d55ed8ae7b503c3c75f7bedc33
 
   int tentativas = 0;
   while (WiFi.status() != WL_CONNECTED && tentativas < 40) {  // 40 x 500 ms = 20 s
@@ -147,12 +210,25 @@ void conectarWiFi() {
   }
 }
 
+<<<<<<< HEAD
 // Pede a hora a um servidor NTP e espera até ela chegar (máx. ~10 s)
 bool sincronizarHorario() {
   configTime(GMT_OFFSET_SEC, DAYLIGHT_OFFSET_SEC, NTP_SERVER);
 
   Serial.print("Sincronizando horário");
   struct tm agora;
+=======
+
+// --- Sincronização de horário --- //
+
+// Pede a hora à um servidor NTP
+bool sincronizarHorario() {
+  // configTime, getLocalTime são funções padrão do ESP32
+  configTime(GMT_OFFSET_SEC, DAYLIGTH_OFFSET_SEC, NTP_SERVER);
+
+  Serial.print("Sincronizando horário");
+  struct tm agora; // struct tm veêm da biblioteca time.h
+>>>>>>> 3a6fdc59407200d55ed8ae7b503c3c75f7bedc33
   for (int i = 0; i < 20; i++) {
     if (getLocalTime(&agora, 500)) {
       Serial.println(" OK");
@@ -163,6 +239,7 @@ bool sincronizarHorario() {
   Serial.println(" falhou");
   return false;
 }
+<<<<<<< HEAD
 
 // ----- Decisão: ligar ou desligar a bomba ----- //
 
@@ -390,11 +467,27 @@ void setup() {
 
   Serial.println("Entrando no Firebase...");
   initializeApp(aClient, app, getAuth(user_auth), processData, "authTask");
+=======
+
+void setup() {
+  Serial.begin(115200);
+  delay(1000);
+  conectarWiFi();
+
+  if (WiFi.status() != WL_CONNECTED) return;
+
+  sincronizarHorario();
+  ssl_client.setInsecure();
+
+  Serial.println("Entrando no Firebase...");
+  initializeApp(aClient, app, getAuth(user_auth),processData, "authTask");
+>>>>>>> 3a6fdc59407200d55ed8ae7b503c3c75f7bedc33
   app.getApp<RealtimeDatabase>(Database);
   Database.url(FIREBASE_DATABASE_URL);
 }
 
 void loop() {
+<<<<<<< HEAD
   // Mantêm o login e as tarefas do Firebase funcionando. Precisam rodar sempre.
   app.loop();
   Database.loop();
@@ -427,24 +520,46 @@ void loop() {
 }
 
 // Recebe o resultado de cada tarefa do Firebase
+=======
+
+  app.loop();
+
+  // app.ready() retorna true se o login der certo
+  if (app.ready() && millis() - ultimaLeitura >= INTERVALO_LEITURA){
+      ultimaLeitura = millis();
+      Serial.println("Lendo /estadoBomba/estado ...");
+      Database.get(aClient, "/estadoBomba/estado", processData, false, "lerEstadoBomba");  
+    }}
+
+// Mostra no Serial Monitor o que aconteceu em cada tarefa
+>>>>>>> 3a6fdc59407200d55ed8ae7b503c3c75f7bedc33
 void processData(AsyncResult &aResult) {
   if (!aResult.isResult()) return;
 
   if (aResult.isEvent()) {
+<<<<<<< HEAD
     Firebase.printf("Evento [%s]: %s (codigo %d)\n",
+=======
+    Firebase.printf("Evento [%s]: %s (código %d)\n",
+>>>>>>> 3a6fdc59407200d55ed8ae7b503c3c75f7bedc33
                     aResult.uid().c_str(),
                     aResult.eventLog().message().c_str(),
                     aResult.eventLog().code());
   }
 
   if (aResult.isError()) {
+<<<<<<< HEAD
     Firebase.printf("ERRO [%s]: %s (codigo %d)\n",
+=======
+    Firebase.printf("ERRO [%s]: %s (código %d)\n",
+>>>>>>> 3a6fdc59407200d55ed8ae7b503c3c75f7bedc33
                     aResult.uid().c_str(),
                     aResult.error().message().c_str(),
                     aResult.error().code());
   }
 
   if (aResult.available()) {
+<<<<<<< HEAD
     // Lista de agendamentos
     if (strcmp(aResult.uid().c_str(), "lerProgramacoes") == 0) {
       tratarProgramacoes(aResult.c_str());
@@ -468,5 +583,8 @@ void processData(AsyncResult &aResult) {
     } else {
       Firebase.printf("Resposta [%s]: %s\n", aResult.uid().c_str(), aResult.c_str());
     }
+=======
+    Firebase.printf("Resposta [%s]: %s\n", aResult.uid().c_str(), aResult.c_str());
+>>>>>>> 3a6fdc59407200d55ed8ae7b503c3c75f7bedc33
   }
 }

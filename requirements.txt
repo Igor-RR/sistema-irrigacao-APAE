@@ -1,7 +1,0 @@
-fastapi
-uvicorn
-firebase-admin
-python-dotenv
-jinja2
-python-multipart
-itsdangerous

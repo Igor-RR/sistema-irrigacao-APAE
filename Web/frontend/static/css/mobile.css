@@ -1,0 +1,212 @@
+/* ===== Responsividade: tablet e celular ===== */
+/* Carregado DEPOIS do index.css e do legenda.css (veja a ordem no index.html).
+
+   Por que o celular ficava com "muitas rolagens": no desktop, o painel é um
+   cartão de altura fixa (90vh) dentro de um body com overflow hidden, e cada
+   parte tem a sua própria rolagem (main-content, lista de irrigações).
+   Aqui tudo isso vira uma página única, que rola de cima para baixo. */
+
+/* ---------- Tablet e celular: até 900px ---------- */
+@media (max-width: 900px) {
+
+    /* A página inteira rola (no desktop o body é travado em 100vh) */
+    body {
+        display: block;
+        height: auto;
+        min-height: 100vh;
+        min-height: 100dvh;
+        overflow: visible;
+    }
+
+    /* O cartão arredondado do desktop vira a tela inteira */
+    .dashboard-container {
+        flex-direction: column;
+        width: 100%;
+        max-width: none;
+        height: auto;
+        min-height: 100vh;
+        min-height: 100dvh;
+        border: none;
+        border-radius: 0;
+        box-shadow: none;
+        overflow: visible;
+    }
+
+    /* Barra lateral vira barra no topo: logo à esquerda, sair à direita */
+    .sidebar {
+        width: 100%;
+        flex-direction: row;
+        justify-content: space-between;
+        padding: 10px 16px;
+        border-right: none;
+        border-bottom: 1px solid var(--border-color);
+    }
+
+    .sidebar-logo {
+        font-size: 18px;
+        padding: 10px;
+        margin-bottom: 0;
+    }
+
+    .sidebar-nav {
+        flex-direction: row;
+        gap: 8px;
+    }
+
+    .main-content {
+        padding: 16px;
+        overflow: visible;
+    }
+
+    /* Cabeçalho: status da bomba à esquerda, sino e busca à direita */
+    .top-header {
+        flex-wrap: wrap;
+        gap: 12px;
+        margin-bottom: 16px;
+    }
+
+    .header-right {
+        gap: 8px;
+        margin-left: auto;
+    }
+
+    .icon-btn {
+        width: 42px;
+        height: 42px;
+    }
+
+    /* Tudo em uma coluna */
+    .dashboard-grid {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 16px;
+        flex: none;
+    }
+
+    /* Os painéis da direita passam a ser itens diretos da coluna,
+       para podermos reordenar: o controle manual vem primeiro */
+    .right-panels {
+        display: contents;
+    }
+
+    .control-panel    { order: 1; }
+    .calendar-section { order: 2; }
+    .events-panel     { order: 3; }
+    .legend-panel     { order: 4; }
+
+    /* No tablet os cartões não esticam demais */
+    .calendar-section,
+    .panel-box {
+        width: 100%;
+        max-width: 640px;
+        min-width: 0;
+        justify-self: center;
+    }
+
+    .calendar-section {
+        padding: 18px;
+        justify-content: flex-start;
+    }
+
+    .days-grid {
+        gap: 6px;
+        row-gap: 8px;
+    }
+
+    .weekdays-grid {
+        margin-bottom: 10px;
+    }
+
+    /* Lista de irrigações cresce com a página, sem rolagem própria.
+       (A lista do modal de notificações não é afetada: fica fora de .panel-box) */
+    .panel-box .events-list {
+        max-height: none;
+        overflow: visible;
+    }
+
+    .event-card {
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+
+    .event-info {
+        flex: 1 1 150px;
+        min-width: 0;
+    }
+
+    /* Botão manual maior, fácil de tocar */
+    .manual-toggle-btn {
+        padding: 16px;
+        font-size: 14px;
+    }
+
+    /* Janelas (modais) cabem na tela e rolam por dentro se for preciso */
+    .modal-overlay {
+        width: 100%;
+        height: 100vh;
+        height: 100dvh;
+        padding: 16px;
+    }
+
+    .modal-content {
+        width: 100%;
+        max-width: 420px;
+        max-height: calc(100vh - 32px);
+        max-height: calc(100dvh - 32px);
+        overflow-y: auto;
+        padding: 20px;
+    }
+}
+
+/* ---------- Celular: até 600px ---------- */
+@media (max-width: 600px) {
+
+    .main-content {
+        padding: 12px;
+    }
+
+    /* O título já aparece na aba do navegador: libera espaço no cabeçalho */
+    .user-profile {
+        display: none;
+    }
+
+    .pump-status-card {
+        padding: 10px 16px;
+    }
+
+    .calendar-section,
+    .panel-box {
+        padding: 14px;
+    }
+
+    .calendar-header h2 {
+        font-size: 15px;
+    }
+
+    .calendar-nav-btns button {
+        width: 36px;
+        height: 36px;
+    }
+
+    .days-grid {
+        gap: 4px;
+        row-gap: 6px;
+    }
+
+    .weekdays-grid span {
+        font-size: 9px;
+    }
+
+    .day-cell {
+        font-size: 12px;
+    }
+
+    .event-cancel-btn {
+        width: 36px;
+        height: 36px;
+    }
+
+    /* 16px evita o zoom automático do iPhone ao tocar nos campos */
+    .form-group input {
+        font-size: 16px;
+    }
+}
